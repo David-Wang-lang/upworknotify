@@ -86,8 +86,9 @@ Every push and pull request runs the tests. A push to `main` that passes is uplo
 |---|---|
 | `DEPLOY_HOST` | `179.197.86.236` |
 | `DEPLOY_USER` | `deploy` |
-| `DEPLOY_SSH_KEY` | private key `~/.ssh/bidbot_vps` |
-| `DEPLOY_KNOWN_HOSTS` | output of `ssh-keyscan 179.197.86.236` |
+| `DEPLOY_SSH_KEY` | private key `~/.ssh/bidbot_vps`, including the BEGIN and END lines |
+
+The server host key is pinned in `deployment/known_hosts`. A `DEPLOY_KNOWN_HOSTS` secret is not used.
 
 The first deploy creates `/home/deploy/upworknotify/.env` and an administrator. The generated password is stored only in `/home/deploy/upworknotify/.admin-password` on the server.
 

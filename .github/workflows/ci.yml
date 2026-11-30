@@ -43,8 +43,9 @@ jobs:
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
-          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+          install -m 600 deployment/known_hosts ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keygen -y -f ~/.ssh/id_ed25519 >/dev/null
       - name: Upload the release
         run: |
           ssh "$TARGET" "mkdir -p /home/deploy/upworknotify/releases"
