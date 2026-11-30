@@ -1,0 +1,7 @@
+# Site block for the existing Caddy on the VPS.
+# Do not replace /etc/caddy/Caddyfile with this file. Other sites use that file.
+# scripts/point-caddy.mjs points this host at 127.0.0.1:3010 through Caddy's local API.
+upwork.jobapplicationtracking.tech {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3010
+}

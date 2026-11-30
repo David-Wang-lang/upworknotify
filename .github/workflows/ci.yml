@@ -1,0 +1,61 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: test-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+        env:
+          ENCRYPTION_KEY: 1111111111111111111111111111111111111111111111111111111111111111
+          SESSION_SECRET: ci-session-secret-ci-session-secret
+          DATABASE_PATH: ./data/app.db
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    environment: production
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    env:
+      TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: SSH key
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
+          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+      - name: Upload the release
+        run: |
+          ssh "$TARGET" "mkdir -p /home/deploy/upworknotify/releases"
+          rsync -az --delete \
+            --exclude .git \
+            --exclude node_modules \
+            --exclude .next \
+            --exclude dist \
+            --exclude data \
+            --exclude .env \
+            --exclude '.env.*' \
+            ./ "$TARGET:/home/deploy/upworknotify/releases/$GITHUB_SHA/"
+      - name: Install, build, and switch
+        run: ssh "$TARGET" "bash /home/deploy/upworknotify/releases/$GITHUB_SHA/scripts/deploy.sh $GITHUB_SHA"
