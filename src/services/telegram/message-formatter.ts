@@ -1,5 +1,5 @@
-import { formatClock, formatShortClock } from "@/lib/time";
-import { isSafeUpworkUrl } from "@/services/upwork/email-parser";
+import { formatShortClock } from "@/lib/time";
+import { clientMessage, isSafeUpworkUrl } from "@/services/upwork/email-parser";
 
 const TELEGRAM_LIMIT = 4000;
 
@@ -10,9 +10,19 @@ export function escapeHtml(value: string) {
     .replace(/>/g, "&gt;");
 }
 
-function line(label: string, value: string | null) {
+function tidy(value: string | null) {
   if (!value) return null;
-  return `${label}: ${escapeHtml(value)}`;
+  const cleaned = value
+    .replace(/[\u00ad\u200b\u200c\u200d\u2060\ufeff]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\s(]+$/g, "");
+  return cleaned || null;
+}
+
+function field(label: string, value: string | null) {
+  if (!value) return null;
+  return `<b>${label}:</b> ${escapeHtml(value)}`;
 }
 
 export function formatTelegramMessage(input: {
@@ -30,34 +40,31 @@ export function formatTelegramMessage(input: {
   };
   previewMaxChars?: number;
 }) {
-  const received = formatClock(input.email.receivedAt);
-  const short = formatShortClock(input.email.receivedAt);
+  const clientName = tidy(input.email.clientName);
+  const projectTitle = tidy(input.email.projectTitle);
+  const received = formatShortClock(input.email.receivedAt);
   const url = input.email.conversationUrl && isSafeUpworkUrl(input.email.conversationUrl) ? input.email.conversationUrl : null;
   const parts = [
-    input.test ? "<b>TEST · Upwork Notifications</b>" : "<b>Upwork Notifications</b>",
+    input.test ? "<b>TEST</b>" : null,
+    input.test ? "" : null,
+    field("Account", input.profileName),
+    field("Gmail", input.gmailAddress),
     "",
-    "💬 New Upwork Message",
-    "",
-    `👤 Account: ${escapeHtml(input.profileName)}`,
-    "",
-    `📧 Email: ${escapeHtml(input.gmailAddress)}`,
-    "",
-    line("Client", input.email.clientName),
-    line("Project", input.email.projectTitle),
-    line("Title", input.email.subject),
-    line("To whom", input.email.greetedName),
+    field("Client", clientName),
+    field("Project", projectTitle),
   ].filter((part): part is string => part !== null);
 
-  let preview = input.email.messagePreview?.trim() ?? "";
-  const maxPreview = input.previewMaxChars ?? 700;
-  if (preview.length > maxPreview) preview = `${preview.slice(0, maxPreview - 1)}…`;
+  while (parts.at(-1) === "") parts.pop();
 
-  if (preview) {
-    parts.push("", "Message:", "", escapeHtml(preview));
-  }
-  if (received) parts.push("", `Received: ${escapeHtml(received)}`);
-  if (url) parts.push("", `<a href="${escapeHtml(url)}">View on Upwork</a>`);
-  if (short) parts.push("", escapeHtml(short));
+  let preview = clientMessage(input.email.messagePreview ?? "", { clientName, projectTitle }) ?? "";
+  const maxPreview = input.previewMaxChars ?? 500;
+  if (preview.length > maxPreview) preview = `${preview.slice(0, maxPreview - 1).trimEnd()}…`;
+  if (preview) parts.push("", escapeHtml(preview));
+
+  const footer = [url ? `<a href="${escapeHtml(url)}">View on Upwork</a>` : null, received ? `<b>${escapeHtml(received)}</b>` : null]
+    .filter((part): part is string => part !== null)
+    .join("  ·  ");
+  if (footer) parts.push("", footer);
 
   const text = parts.join("\n");
   if (text.length <= TELEGRAM_LIMIT) return text;

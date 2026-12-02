@@ -67,24 +67,69 @@ export function htmlToText(html: string) {
     .replace(/&quot;/gi, '"');
 }
 
-const BOILERPLATE =
-  /^(view message|view on upwork|reply|unsubscribe|you(?:'re| are) receiving|this email was sent|upwork notifications|new upwork message|click here)$/i;
+const INVISIBLE = /[\u00ad\u200b\u200c\u200d\u2060\ufeff\u034f\u180e\u034f]|͏/g;
 
-export function extractMessagePreview(text: string) {
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
+const FOOTER =
+  /^(?:view on upwork|view message|view your message(?: and send a reply)?\.?|or, you can respond(?: by)?|replying to this email|download the upwork app|mobile app|follow us|privacy policy|contact support|notification settings|find work|ask uma|ad products|release notes|log in|sign in|unread message from|for android|for iphone)\b/i;
+
+function normalizeLine(raw: string) {
+  return raw
+    .replace(INVISIBLE, "")
+    .replace(/\u00a0/g, " ")
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\s(]+$/g, "")
+    .trim();
+}
+
+function initialsOf(name: string) {
+  const letters = name
+    .split(/\s+/)
+    .map((part) => part.replace(/[^A-Za-z]/g, ""))
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() ?? "");
+  return letters.join("");
+}
+
+function isUtcStamp(line: string) {
+  return /^\d{1,2}:\d{2}\s*(?:am|pm)\s+utc\b/i.test(line);
+}
+
+export function clientMessage(value: string, context?: { clientName?: string | null; projectTitle?: string | null }) {
+  const lines = value.split(/\r?\n/).map(normalizeLine).filter((line) => line && !/^[\W_]+$/u.test(line));
+  const client = normalizeLine(context?.clientName ?? "").toLowerCase();
+  const project = normalizeLine(context?.projectTitle ?? "").toLowerCase();
+  const initials = client ? initialsOf(context?.clientName ?? "") : "";
+  let start = -1;
+  lines.forEach((line, index) => {
+    if (isUtcStamp(line)) start = index;
+  });
+  const slice = start >= 0 ? lines.slice(start + 1) : lines;
   const kept: string[] = [];
-  for (const line of lines) {
-    if (isTimestamp(line) || BOILERPLATE.test(line)) continue;
-    if (/^(?:hi|hello|hey|dear)\s+/i.test(line) && line.length < 80) continue;
-    if (/sent you a message|you have (?:a )?new message|unread messages/i.test(line)) continue;
-    if (findUpworkLink(line) && line.length < 180) continue;
+  for (const line of slice) {
+    if (FOOTER.test(line) || /lytton ave|palo alto|upwork global llc|©/i.test(line)) break;
+    if (isTimestamp(line) || isUtcStamp(line)) continue;
+    if (initials && line.toUpperCase() === initials && kept.length === 0) continue;
+    if (client && line.toLowerCase() === client) continue;
+    if (project && line.toLowerCase() === project) continue;
+    if (start < 0) {
+      if (FOOTER.test(line)) continue;
+      if (/^(?:hi|hello|hey|dear)\s+/i.test(line) && line.length < 80) continue;
+      if (/sent you a message|you have (?:a )?new message|unread messages/i.test(line)) continue;
+    }
     kept.push(line);
   }
   const preview = kept.join("\n").trim();
   return preview || null;
+}
+
+export function cleanMessagePreview(value: string) {
+  return clientMessage(value);
+}
+
+export function extractMessagePreview(text: string, context?: { clientName?: string | null; projectTitle?: string | null }) {
+  return clientMessage(text, context);
 }
 
 function clientNameFrom(subject: string, text: string) {
@@ -95,11 +140,15 @@ function clientNameFrom(subject: string, text: string) {
   return null;
 }
 
+function trimLabel(value: string) {
+  return value.replace(/\s*\(.*$/, "").replace(/\s+/g, " ").trim();
+}
+
 function projectTitleFrom(subject: string, text: string) {
-  const about = text.match(/\babout\s+([^\n.]{3,140})/i) ?? subject.match(/\babout\s+([^\n.]{3,140})/i);
-  if (about?.[1]) return about[1].trim();
-  const labeled = text.match(/\b(?:project|job|contract)\s*:\s*([^\n]{3,140})/i);
-  if (labeled?.[1]) return labeled[1].trim();
+  const about = text.match(/\babout\s+([^\n.]{3,180})/i) ?? subject.match(/\babout\s+([^\n.]{3,180})/i);
+  if (about?.[1]) return trimLabel(about[1]);
+  const labeled = text.match(/\b(?:project|job|contract)\s*:\s*([^\n]{3,180})/i);
+  if (labeled?.[1]) return trimLabel(labeled[1]);
   return null;
 }
 
@@ -107,15 +156,17 @@ export function parseUpworkEmail(email: RawEmail, filter?: EmailFilter): ParsedU
   if (filter && !isUpworkNotification({ from: email.from, subject: email.subject }, filter)) return null;
   const textSource = email.text?.trim() ? email.text : email.html ? htmlToText(email.html) : "";
   const combined = `${textSource}\n${email.html ?? ""}`;
+  const clientName = clientNameFrom(email.subject, textSource);
+  const projectTitle = projectTitleFrom(email.subject, textSource);
   return {
     messageId: email.messageId?.trim() || "",
     from: email.from,
     to: email.to,
     subject: email.subject,
-    clientName: clientNameFrom(email.subject, textSource),
-    projectTitle: projectTitleFrom(email.subject, textSource),
+    clientName,
+    projectTitle,
     greetedName: greetedName(textSource),
-    messagePreview: extractMessagePreview(textSource),
+    messagePreview: extractMessagePreview(textSource, { clientName, projectTitle }),
     conversationUrl: findUpworkLink(combined),
     receivedAt: email.receivedAt || new Date(0).toISOString(),
   };

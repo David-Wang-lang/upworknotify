@@ -45,7 +45,7 @@ describe("telegram formatter", () => {
     });
     expect(text).toContain("Profile A &lt;ops&gt;");
     expect(text).toContain("O&#39;Brien &amp; Co".replace("&#39;", "'") ? "O'Brien &amp; Co" : "O'Brien &amp; Co");
-    expect(text).toContain("&lt;script&gt;");
+    expect(text).toContain("Line &lt;b&gt;one&lt;/b&gt;");
     expect(text).toContain("https://www.upwork.com/ab/messages/rooms/1");
     expect(text).not.toContain("<script>");
     expect(escapeHtml(`a<b>&`)).toBe("a&lt;b&gt;&amp;");
@@ -74,6 +74,69 @@ describe("telegram formatter", () => {
       },
     });
     expect(text).not.toContain("evil.example");
+  });
+
+  it("drops email filler and keeps the fields on one line each", () => {
+    const text = formatTelegramMessage({
+      profileName: "Saul",
+      gmailAddress: "pellotvendrell@gmail.com",
+      email: {
+        clientName: "Tatyana B.",
+        projectTitle: "Use our new marketplace like a real user and tell us honestly what it's like (",
+        subject: "Tatyana B. sent you a message",
+        greetedName: null,
+        messagePreview: "View your message and send a reply.\n\u00ad \u00ad \u00ad\nFind Work\n( https://link.email.upwork.com/ls/click?upn=abc )",
+        conversationUrl: "https://www.upwork.com/ab/messages/rooms/room_1",
+        receivedAt: "2026-11-30T21:21:04.000Z",
+      },
+    });
+    expect(text).toContain("<b>Client:</b> Tatyana B.");
+    expect(text).toContain("<b>Project:</b> Use our new marketplace like a real user and tell us honestly what it's like");
+    expect(text).not.toContain("sent you a message");
+    expect(text).not.toContain("Find Work");
+    expect(text).not.toContain("link.email.upwork.com");
+    expect(text).not.toContain("\u00ad");
+    expect(text).toContain("View on Upwork");
+    expect(text.split("\n\n").length).toBeLessThan(6);
+  });
+
+  it("keeps only the client sentence from an Upwork template", () => {
+    const text = formatTelegramMessage({
+      profileName: "Saul",
+      gmailAddress: "pellotvendrell@gmail.com",
+      email: {
+        clientName: "Ananda R.",
+        projectTitle: "AI Research & Technology Project Support Specialist (",
+        subject: "Ananda R. sent you a message",
+        greetedName: null,
+        messagePreview: [
+          "Release Notes",
+          "Unread message from",
+          "Ananda R. (",
+          "AI Research & Technology Project Support Specialist (",
+          "AR (",
+          "6:39 PM UTC, 2 Dec 2026",
+          "AR (",
+          "Are u online?",
+          "View on Upwork (",
+          "Or, you can respond by",
+          "replying to this email.",
+          "Download the Upwork app to hire",
+          "530 Lytton Ave, Suite 301, Palo Alto, CA 94301 © 2015 -",
+          "2026 Upwork® Global LLC",
+        ].join("\n"),
+        conversationUrl: "https://www.upwork.com/ab/messages/rooms/room_1",
+        receivedAt: "2026-12-02T18:39:00.000Z",
+      },
+    });
+    expect(text).toContain("Are u online?");
+    expect(text).toContain("<b>Account:</b> Saul");
+    expect(text).toContain("<b>Client:</b> Ananda R.");
+    expect(text).not.toContain("Release Notes");
+    expect(text).not.toContain("Unread message");
+    expect(text).not.toContain("Lytton");
+    expect(text).not.toContain("Download the Upwork");
+    expect(text).not.toContain("respond by");
   });
 });
 
