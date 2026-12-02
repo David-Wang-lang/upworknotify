@@ -93,7 +93,8 @@ describe("webhook accounts", () => {
     const second = ingestUpworkWebhook(created.account.id, message(created.account.id, "gmail-1"));
     expect(first.body.duplicate).toBe(false);
     expect(second.body.duplicate).toBe(true);
-    expect(listDueDeliveries("2026-12-01T00:00:00.000Z", 20)).toHaveLength(1);
+    const dueBy = new Date(Date.now() + 60_000).toISOString();
+    expect(listDueDeliveries(dueBy, 20)).toHaveLength(1);
     expect(getPublicAccount(created.account.id)?.profileName).toBe("North Profile");
     expect(getPublicAccount(created.account.id)?.lastNotificationAt).toBe("2026-11-30T15:00:00.000Z");
 
@@ -102,7 +103,7 @@ describe("webhook accounts", () => {
       message(created.account.id, "gmail-2", { sender: "Ada <ada@example.com>", subject: "Lunch tomorrow" }),
     );
     expect(ignored.body.ignored).toBe(true);
-    expect(listDueDeliveries("2026-12-01T00:00:00.000Z", 20)).toHaveLength(1);
+    expect(listDueDeliveries(dueBy, 20)).toHaveLength(1);
 
     const sample = ingestUpworkWebhook(
       created.account.id,
